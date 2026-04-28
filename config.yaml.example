@@ -1,0 +1,67 @@
+# QQ Mail Manager Configuration Example
+# Copy to ~/.qqmail/config.yaml or ./config.yaml
+
+imap:
+  server: imap.qq.com
+  port: 993
+  username: "your_qq@qq.com"
+  authorization_code: ${QQ_MAIL_AUTH_CODE}   # or plain text (less secure)
+  ssl: true
+  timeout_seconds: 30
+  max_retries: 3
+
+filters:
+  default_folder: INBOX
+  default_days_back: 30
+  max_fetch_count: 500
+
+attachments:
+  output_dir: ./downloads
+  dedup_by_hash: true
+  hash_algorithm: sha256
+  allowed_extensions: []
+  max_size_mb: 50
+  subdir_by_date: true
+
+scoring:
+  threshold: 0
+  rules:
+    - name: "contains_pass"
+      type: keyword
+      field: body
+      keywords: ["PASS", "合格", "通过", "success"]
+      match_mode: any
+      score: 20
+
+    - name: "timely_submission"
+      type: time_compliance
+      field: date
+      expected_hour_start: 8
+      expected_hour_end: 18
+      expected_weekdays: [0, 1, 2, 3, 4]
+      score: 10
+
+    - name: "has_attachment"
+      type: attachment_count
+      field: attachments
+      min: 1
+      expected_extensions: [".pdf", ".xlsx", ".docx", ".zip"]
+      score: 5
+
+export:
+  default_format: xlsx
+  output_dir: ./output
+  columns:
+    - date
+    - sender_name
+    - sender
+    - subject
+    - body_preview
+    - attachment_count
+    - attachment_names
+    - total_score
+    - score_detail
+
+logging:
+  level: INFO
+  file: ""

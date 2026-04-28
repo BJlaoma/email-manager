@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m email_manager fetch --help)",
+      "Bash(python -m email_manager run --help)",
+      "Bash(pip install *)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('email_manager/web_ui.py', encoding='utf-8'\\).read\\(\\)\\); print\\('Syntax OK'\\)\")",
+      "Bash(python -c \"from email_manager.web_ui import *; print\\('Import OK'\\)\")",
+      "Bash(timeout 8 python -m streamlit run email_manager/web_ui.py --server.headless true)",
+      "Bash(python -c \"from email_manager.web_ui import *; print\\('All imports OK'\\)\")"
+    ]
+  }
+}
