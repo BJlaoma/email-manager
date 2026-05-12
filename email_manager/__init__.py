@@ -1,4 +1,4 @@
-"""QQ Mail Manager - Batch email attachment download, filtering, scoring, and Excel export."""
+"""Email Manager - Batch email attachment download, filtering, scoring, and Excel export. Supports QQ, Gmail, 163, Outlook and more."""
 
 from .models import EmailMessage, Attachment, ScoredEmail, ScoringRule
 from .config import load_config, save_config

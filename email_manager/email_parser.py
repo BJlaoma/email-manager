@@ -1,4 +1,5 @@
 import email
+import email.policy
 import re
 import logging
 from email.header import decode_header, make_header
@@ -127,6 +128,150 @@ def _extract_attachments(msg) -> list[Attachment]:
     return attachments
 
 
+# QQ 邮箱超大附件下载链接（新旧两种格式）
+_QQ_FTN_LINK = re.compile(
+    r"https?://(mail|exmail|wx\.mail)\.qq\.com/"
+    r"(cgi-bin/ftnExs_download|ftn/download)\?[^\s\"'<>）)]+"
+)
+# 新版 QQ 邮箱 title 属性: 文件大小：3.3MB
+_QQ_TITLE_ATTR = re.compile(
+    r"title\s*=\s*[\"']([^\"']*文件大小[^\"']*)[\"']",
+    re.IGNORECASE
+)
+# downloadlink 属性
+_QQ_DOWNLOAD_LINK_ATTR = re.compile(
+    r"downloadlink\s*=\s*[\"'](https?://[^\"']+)[\"']"
+)
+# 新版 QQ 邮箱 ftn/download 链接 (在 href 中)
+_QQ_HREF_FTN = re.compile(
+    r"href\s*=\s*[\"'](https?://wx\.mail\.qq\.com/ftn/download\?[^\"']+)[\"']"
+)
+# 文件大小提取
+_QQ_SIZE_IN_TITLE = re.compile(r"文件大小[：:]\s*([\d.]+)\s*([KMGTkmgt])")
+# 旧格式文件名行: "文件.zip (155.52M, ...到期)" 或 "文件.zip (155.52M)"
+_QQ_LARGE_FILE_LINE = re.compile(
+    r"([^\s()]{2,80})\s*[(（]\s*([\d.]+)\s*([KMGTkmgt])"
+)
+
+
+def _extract_qq_large_attachments(body: str) -> list[Attachment]:
+    """从正文中提取 QQ 邮箱超大附件下载链接"""
+    attachments = []
+    seen_urls: set[str] = set()
+
+    # 方法 1: 新版 QQ 邮箱 — 搜索 title 属性含"文件大小"的项
+    for title_match in _QQ_TITLE_ATTR.finditer(body):
+        title_text = title_match.group(1)
+        # 解码 HTML 实体
+        title_text = title_text.replace("&#10;", "\n").replace("&#13;", "\r")
+        title_text = re.sub(r'&#\d+;', '', title_text)
+        # 文件名 = title 开头直到换行符
+        first_line = title_text.split("\n")[0].strip()
+        filename = first_line if first_line else ""
+        # 文件大小
+        size_bytes = 0
+        size_match = _QQ_SIZE_IN_TITLE.search(title_text)
+        if size_match:
+            size_val = float(size_match.group(1))
+            size_unit = size_match.group(2).upper()
+            multipliers = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+            size_bytes = int(size_val * multipliers.get(size_unit, 1))
+
+        # 在 title 附近 2000 字符范围内找下载链接
+        ctx_start = max(0, title_match.start() - 2000)
+        ctx_end = min(len(body), title_match.end() + 2000)
+        context = body[ctx_start:ctx_end]
+
+        url = ""
+        # 优先 downloadlink 属性
+        dl = _QQ_DOWNLOAD_LINK_ATTR.search(context)
+        if dl:
+            url = dl.group(1)
+        else:
+            # 其次 href 中的 ftn/download 链接
+            href = _QQ_HREF_FTN.search(context)
+            if href:
+                url = href.group(1)
+
+        if url and url in seen_urls:
+            continue
+        if url:
+            seen_urls.add(url)
+
+        if not filename:
+            filename = f"超大附件_{len(seen_urls) + 1}"
+
+        attachments.append(Attachment(
+            filename=filename,
+            content_type=_guess_mime(filename),
+            size_bytes=size_bytes,
+            part_index=-1,
+            content_id=url,
+        ))
+
+    # 方法 2: 旧版 QQ 邮箱 — 搜索 ftnExs_download / ftn/download 链接
+    for match in _QQ_FTN_LINK.finditer(body):
+        url = match.group(0)
+        url = re.sub(r'[）);;,.，。】]*$', '', url)
+
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+
+        context_start = max(0, match.start() - 800)
+        context_end = min(len(body), match.end() + 300)
+        context = body[context_start:context_end]
+
+        filename = ""
+        size_bytes = 0
+
+        file_matches = list(_QQ_LARGE_FILE_LINE.finditer(context))
+        if file_matches:
+            link_pos_in_ctx = match.start() - context_start
+            nearest = min(file_matches, key=lambda m: abs(m.start() - link_pos_in_ctx))
+            raw_name = nearest.group(1).strip()
+            raw_name = re.sub(r'<[^>]+>', '', raw_name)
+            raw_name = re.sub(r'&[a-z]+;', '', raw_name)
+            if '/' in raw_name:
+                raw_name = raw_name.rsplit('/', 1)[-1]
+            if '\\' in raw_name:
+                raw_name = raw_name.rsplit('\\', 1)[-1]
+            filename = raw_name.strip()
+            size_val = float(nearest.group(2))
+            size_unit = nearest.group(3).upper()
+            multipliers = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+            size_bytes = int(size_val * multipliers.get(size_unit, 1))
+
+        if not filename:
+            from urllib.parse import urlparse, parse_qs
+            parsed = urlparse(url)
+            params = parse_qs(parsed.query)
+            fid = params.get("fid", [""])[0]
+            if fid:
+                raw = fid.rsplit("/", 1)[-1] if "/" in fid else fid
+                raw = re.sub(r'<[^>]+>', '', raw)
+                filename = raw.strip()
+
+        if not filename:
+            filename = f"超大附件_{len(seen_urls)}"
+
+        attachments.append(Attachment(
+            filename=filename,
+            content_type=_guess_mime(filename),
+            size_bytes=size_bytes,
+            part_index=-1,
+            content_id=url,
+        ))
+
+    return attachments
+
+
+def _guess_mime(filename: str) -> str:
+    import mimetypes
+    mime, _ = mimetypes.guess_type(filename)
+    return mime or "application/octet-stream"
+
+
 def parse_raw_email(raw_bytes: bytes, uid: str = "") -> EmailMessage:
     msg = email.message_from_bytes(raw_bytes, policy=email.policy.compat32)
 
@@ -139,6 +284,8 @@ def parse_raw_email(raw_bytes: bytes, uid: str = "") -> EmailMessage:
     if date_str:
         try:
             date = parsedate_to_datetime(date_str)
+            if date and date.tzinfo is not None:
+                date = date.replace(tzinfo=None)
         except Exception:
             pass
     if date is None:
@@ -146,6 +293,12 @@ def parse_raw_email(raw_bytes: bytes, uid: str = "") -> EmailMessage:
 
     body_text, body_html = _get_body(msg)
     attachments = _extract_attachments(msg)
+    # QQ 邮箱超大附件：正文中的下载链接（在 text + html 以及原始 MIME 中搜索）
+    large_atts = _extract_qq_large_attachments(body_text + "\n" + body_html)
+    if not large_atts:
+        # 回退：在原始 MIME 字节中搜索（处理链接仅在 href 中的情况）
+        large_atts = _extract_qq_large_attachments(raw_bytes.decode("utf-8", errors="replace"))
+    attachments.extend(large_atts)
 
     return EmailMessage(
         uid=uid,

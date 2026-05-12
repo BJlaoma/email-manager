@@ -5,6 +5,9 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
+# 增大 IMAP 行长度限制，支持超大附件（默认 1MB 不够用）
+imaplib._MAXLINE = 10000000  # 10MB
+
 logger = logging.getLogger(__name__)
 
 

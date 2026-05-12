@@ -3,7 +3,110 @@ import re
 from pathlib import Path
 import yaml
 
+PROVIDER_PRESETS = {
+    "qq": {
+        "name": "QQ 邮箱",
+        "imap_server": "imap.qq.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.qq.com",
+        "smtp_port": 465,
+        "auth_type": "authorization_code",
+        "auth_label": "授权码",
+        "auth_hint": "QQ邮箱设置 → 账户 → POP3/IMAP/SMTP 服务 → 生成授权码",
+        "charset_hint": "UTF-8 / GBK",
+    },
+    "163": {
+        "name": "网易 163 邮箱",
+        "imap_server": "imap.163.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.163.com",
+        "smtp_port": 465,
+        "auth_type": "authorization_code",
+        "auth_label": "授权码",
+        "auth_hint": "163邮箱设置 → POP3/SMTP/IMAP → 开启IMAP → 新增授权码",
+        "charset_hint": "UTF-8 / GBK",
+    },
+    "126": {
+        "name": "网易 126 邮箱",
+        "imap_server": "imap.126.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.126.com",
+        "smtp_port": 465,
+        "auth_type": "authorization_code",
+        "auth_label": "授权码",
+        "auth_hint": "126邮箱设置 → POP3/SMTP/IMAP → 开启IMAP → 新增授权码",
+        "charset_hint": "UTF-8 / GBK",
+    },
+    "gmail": {
+        "name": "Gmail",
+        "imap_server": "imap.gmail.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.gmail.com",
+        "smtp_port": 465,
+        "auth_type": "app_password",
+        "auth_label": "应用专用密码",
+        "auth_hint": "Google 账号 → 安全性 → 两步验证 → 应用专用密码",
+        "charset_hint": "UTF-8",
+    },
+    "outlook": {
+        "name": "Outlook / Hotmail",
+        "imap_server": "outlook.office365.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.office365.com",
+        "smtp_port": 587,
+        "auth_type": "password",
+        "auth_label": "密码 / 应用密码",
+        "auth_hint": "Microsoft 账号 → 安全性 → 应用密码 (需开启两步验证)",
+        "charset_hint": "UTF-8",
+    },
+    "aliyun": {
+        "name": "阿里云邮箱",
+        "imap_server": "imap.aliyun.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.aliyun.com",
+        "smtp_port": 465,
+        "auth_type": "password",
+        "auth_label": "密码",
+        "auth_hint": "使用邮箱密码 (非阿里云账号密码)",
+        "charset_hint": "UTF-8 / GBK",
+    },
+    "sina": {
+        "name": "新浪邮箱",
+        "imap_server": "imap.sina.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.sina.com",
+        "smtp_port": 465,
+        "auth_type": "authorization_code",
+        "auth_label": "授权码",
+        "auth_hint": "新浪邮箱设置 → 客户端pop/imap/smtp → 开启并获取授权码",
+        "charset_hint": "UTF-8 / GBK",
+    },
+    "sohu": {
+        "name": "搜狐邮箱",
+        "imap_server": "imap.sohu.com",
+        "imap_port": 993,
+        "smtp_server": "smtp.sohu.com",
+        "smtp_port": 465,
+        "auth_type": "password",
+        "auth_label": "独立密码",
+        "auth_hint": "搜狐邮箱设置 → 账户 → 独立密码 (不同于登录密码)",
+        "charset_hint": "UTF-8 / GBK",
+    },
+    "other": {
+        "name": "其他 IMAP 邮箱",
+        "imap_server": "",
+        "imap_port": 993,
+        "smtp_server": "",
+        "smtp_port": 465,
+        "auth_type": "password",
+        "auth_label": "密码/授权码",
+        "auth_hint": "请查阅邮箱提供商的 IMAP 设置文档",
+        "charset_hint": "UTF-8",
+    },
+}
+
 DEFAULT_CONFIG = {
+    "provider": "qq",
     "imap": {
         "server": "imap.qq.com",
         "port": 993,
@@ -25,7 +128,7 @@ DEFAULT_CONFIG = {
         "dedup_by_hash": True,
         "hash_algorithm": "sha256",
         "allowed_extensions": [],
-        "max_size_mb": 50,
+        "max_size_mb": 500,
         "subdir_by_date": True,
     },
     "scoring": {
@@ -72,8 +175,8 @@ def load_config(path: str | None = None) -> dict:
     search_paths.extend([
         Path.cwd() / "config.yaml",
         Path.cwd() / "config.yml",
-        Path(os.path.expanduser("~/.qqmail/config.yaml")),
-        Path(os.path.expanduser("~/.qqmail/config.yml")),
+        Path(os.path.expanduser("~/.email-manager/config.yaml")),
+        Path(os.path.expanduser("~/.email-manager/config.yml")),
     ])
 
     config = _deep_merge({}, DEFAULT_CONFIG)
@@ -105,23 +208,34 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 
 def get_default_config_path() -> Path:
-    return Path(os.path.expanduser("~/.qqmail/config.yaml"))
+    return Path(os.path.expanduser("~/.email-manager/config.yaml"))
 
 
 def get_config_dir() -> Path:
-    return Path(os.path.expanduser("~/.qqmail"))
+    return Path(os.path.expanduser("~/.email-manager"))
 
 
 def init_config_interactive() -> dict:
-    print("=== QQ Mail Manager Setup ===\n")
-    username = input("QQ email address (e.g., 123456789@qq.com): ").strip()
-    auth_code = input("IMAP authorization code (get from QQ Mail settings): ").strip()
-    download_dir = input(f"Download directory [./downloads]: ").strip() or "./downloads"
+    print("=== Email Manager Setup ===\n")
+    print("支持的邮箱提供商:")
+    for key, info in PROVIDER_PRESETS.items():
+        print(f"  [{key}] {info['name']}")
+    provider = input("\n请选择邮箱提供商 [qq]: ").strip() or "qq"
+    preset = PROVIDER_PRESETS.get(provider, PROVIDER_PRESETS["other"])
+
+    username = input(f"邮箱地址: ").strip()
+    auth_label = preset.get("auth_label", "授权码")
+    auth_hint = preset.get("auth_hint", "")
+    auth_code = input(f"{auth_label} ({auth_hint}): ").strip()
+    download_dir = input(f"下载目录 [./downloads]: ").strip() or "./downloads"
 
     config = _deep_merge({}, DEFAULT_CONFIG)
+    config["provider"] = provider
+    config["imap"]["server"] = preset["imap_server"]
+    config["imap"]["port"] = preset["imap_port"]
     config["imap"]["username"] = username
     config["imap"]["authorization_code"] = auth_code
     config["attachments"]["output_dir"] = download_dir
 
-    print(f"\nConfig will be saved to: {get_default_config_path()}")
+    print(f"\n配置文件将保存到: {get_default_config_path()}")
     return config

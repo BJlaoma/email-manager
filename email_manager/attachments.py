@@ -1,4 +1,5 @@
 import email
+import email.policy
 import hashlib
 import logging
 import os
@@ -38,7 +39,7 @@ def download_attachments(
     output_dir: str = "./downloads",
     allowed_extensions: list[str] | None = None,
     dedup_by_hash: bool = True,
-    max_size_mb: float = 50,
+    max_size_mb: float = 500,
     subdir_by_date: bool = True,
 ) -> list[EmailMessage]:
     seen_hashes: set[str] = set()
@@ -53,6 +54,10 @@ def download_attachments(
 
             saved = []
             for att in email_msg.attachments:
+                # QQ 超大附件是下载链接，不在 MIME 中，跳过 IMAP 下载
+                if att.part_index == -1:
+                    logger.debug("Skipping QQ large attachment: %s (web link)", att.filename)
+                    continue
                 if att.size_bytes > max_bytes:
                     logger.warning("Skipping %s: too large (%d bytes)", att.filename, att.size_bytes)
                     continue
@@ -121,7 +126,7 @@ def download_attachment_by_uid(
     output_dir: str = "./downloads",
     allowed_extensions: list[str] | None = None,
     dedup_by_hash: bool = True,
-    max_size_mb: float = 50,
+    max_size_mb: float = 500,
     subdir_by_date: bool = True,
 ) -> EmailMessage:
     return download_attachments(

@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
-title QQ Mail Manager
+title Email Manager
 
 echo ============================================
-echo   QQ Mail Manager - 邮箱管理器
+echo   Email Manager - 邮箱管理器
 echo ============================================
 echo.
 echo   [1] 启动 Web 界面 (推荐)

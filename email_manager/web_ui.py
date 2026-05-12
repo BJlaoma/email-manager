@@ -1,16 +1,22 @@
-"""Streamlit web UI for QQ Mail Manager."""
+"""Streamlit web UI for Email Manager."""
 
 import json
 import os
+import sys
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
+
+# 确保项目根目录在 sys.path 中，支持从任意目录启动
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 import streamlit as st
 import pandas as pd
 import yaml
 
-from email_manager.config import load_config, save_config, init_config_interactive
+from email_manager.config import load_config, save_config, init_config_interactive, PROVIDER_PRESETS
 from email_manager.imap_client import IMAPClient
 from email_manager.email_parser import parse_raw_email
 from email_manager.filters import filter_emails
@@ -19,7 +25,7 @@ from email_manager.scoring import ScoringEngine, load_rules_from_config
 from email_manager.exporter import export_to_excel
 
 st.set_page_config(
-    page_title="QQ Mail Manager",
+    page_title="Email Manager",
     page_icon="📧",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -48,8 +54,10 @@ def _client():
 
 # ── Sidebar: Connection ─────────────────────────────────────────
 with st.sidebar:
-    st.header("🔗 IMAP 连接")
+    st.header("🔗 邮箱连接")
 
+    # Provider selector
+    provider_names = {k: v["name"] for k, v in PROVIDER_PRESETS.items()}
     config_source = st.radio("配置来源", ["从配置文件加载", "手动输入"],
                              horizontal=True, label_visibility="collapsed")
 
@@ -58,9 +66,11 @@ with st.sidebar:
         try:
             cfg = load_config(config_path or None)
             imap_cfg = cfg["imap"]
+            saved_provider = cfg.get("provider", "other")
         except Exception:
             imap_cfg = {"server": "imap.qq.com", "port": 993, "username": "",
                         "authorization_code": "", "timeout_seconds": 30, "max_retries": 3}
+            saved_provider = "other"
 
         username = imap_cfg.get("username", "")
         auth_code = imap_cfg.get("authorization_code", "")
@@ -68,21 +78,33 @@ with st.sidebar:
         port = imap_cfg.get("port", 993)
 
         with st.expander("IMAP 设置"):
-            server = st.text_input("服务器", server)
-            port = st.number_input("端口", 143, 993, port)
-            username = st.text_input("QQ 邮箱", username, placeholder="123456@qq.com")
-            auth_code = st.text_input("授权码", auth_code, type="password",
-                                      placeholder="在 QQ 邮箱设置中获取")
+            provider_key = st.selectbox(
+                "邮箱提供商", list(provider_names.keys()),
+                index=list(provider_names.keys()).index(saved_provider) if saved_provider in provider_names else 0,
+                format_func=lambda k: provider_names[k])
+            preset = PROVIDER_PRESETS[provider_key]
+            server = st.text_input("服务器", preset["imap_server"] if not imap_cfg.get("server") else server)
+            port = st.number_input("端口", 25, 993, port)
+            username = st.text_input("邮箱地址", username, placeholder="your@example.com")
+            auth_code = st.text_input(
+                preset["auth_label"], auth_code, type="password",
+                placeholder=preset["auth_hint"])
     else:
-        server = st.text_input("服务器", "imap.qq.com")
-        port = st.number_input("端口", 143, 993, 993)
-        username = st.text_input("QQ 邮箱", "", placeholder="123456@qq.com")
-        auth_code = st.text_input("授权码", "", type="password")
+        provider_key = st.selectbox(
+            "邮箱提供商", list(provider_names.keys()),
+            format_func=lambda k: provider_names[k])
+        preset = PROVIDER_PRESETS[provider_key]
+        server = st.text_input("服务器", preset["imap_server"])
+        port = st.number_input("端口", 25, 993, preset["imap_port"])
+        username = st.text_input("邮箱地址", "", placeholder="your@example.com")
+        auth_code = st.text_input(
+            preset["auth_label"], "", type="password",
+            placeholder=preset["auth_hint"])
 
     c1, c2 = st.columns(2)
     if c1.button("连接", use_container_width=True):
         if not username or not auth_code:
-            st.error("请输入 QQ 邮箱和授权码")
+            st.error("请输入邮箱地址和密码/授权码")
         else:
             with st.spinner("连接中..."):
                 try:
@@ -115,11 +137,12 @@ with st.sidebar:
     st.header("📁 附件设置")
     st.session_state.attachments_dir = st.text_input(
         "下载目录", st.session_state.attachments_dir)
+    size_limit = st.number_input("附件大小上限 (MB)", 1, 2000, 500)
     dedup = st.checkbox("SHA256 去重", True)
     subdir_date = st.checkbox("按月份创建子目录", True)
 
     st.divider()
-    st.caption("配置保存在 ~/.qqmail/config.yaml")
+    st.caption("配置文件保存在 ~/.email-manager/config.yaml")
 
 
 # ── Main area tabs ──────────────────────────────────────────────
@@ -243,6 +266,7 @@ with tab_fetch:
                         output_dir=st.session_state.attachments_dir,
                         allowed_extensions=exts,
                         dedup_by_hash=dedup,
+                        max_size_mb=size_limit,
                         subdir_by_date=subdir_date,
                     )
                 saved = sum(len(e.saved_paths) for e in to_download)
@@ -265,6 +289,7 @@ with tab_fetch:
                         output_dir=st.session_state.attachments_dir,
                         allowed_extensions=exts,
                         dedup_by_hash=dedup,
+                        max_size_mb=size_limit,
                         subdir_by_date=subdir_date,
                     )
                 saved = sum(len(e.saved_paths) for e in emails)
@@ -285,10 +310,25 @@ with tab_fetch:
             st.markdown(f"**主题:** {email.subject}")
             with st.expander("正文", expanded=False):
                 st.text(email.body_text[:3000])
+            with st.expander("调试: HTML原文 / 超大附件检测", expanded=False):
+                st.caption(f"body_text 长度: {len(email.body_text)}")
+                st.caption(f"body_html 长度: {len(email.body_html)}")
+                has_link = "ftnExs_download" in email.body_text or "ftnExs_download" in email.body_html
+                st.caption(f"含下载链接: {has_link}")
+                if email.body_html:
+                    st.text(email.body_html[:3000])
             if email.attachments:
                 st.markdown("**附件:**")
                 for a in email.attachments:
-                    st.markdown(f"- `{a.filename}` ({a.content_type}, {a.size_bytes:,} bytes)")
+                    if a.part_index == -1 and a.content_id.startswith("http"):
+                        # QQ 超大附件下载链接
+                        size_mb = a.size_bytes / (1024*1024) if a.size_bytes else 0
+                        st.markdown(
+                            f"- 📎 `{a.filename}` ({size_mb:.1f}MB) "
+                            f"[打开下载页面]({a.content_id})"
+                        )
+                    else:
+                        st.markdown(f"- `{a.filename}` ({a.content_type}, {a.size_bytes:,} bytes)")
             if email.saved_paths:
                 st.markdown("**已下载:**")
                 for p in email.saved_paths:

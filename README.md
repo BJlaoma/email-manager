@@ -1,6 +1,8 @@
-# QQ Mail Manager — 邮箱管理器
+# Email Manager — 邮箱管理器
 
-批量下载 QQ 邮箱附件，支持正则/时间过滤，评分并导出 Excel 报告。适用于大量实验报告、作业邮件等重复性邮件整理。
+批量下载邮箱附件，支持正则/时间过滤，评分并导出 Excel 报告。适用于大量实验报告、作业邮件等重复性邮件整理。
+
+**支持邮箱:** QQ、163、126、Gmail、Outlook/Hotmail、阿里云、新浪、搜狐 及任意 IMAP 邮箱
 
 ## 快速开始
 
@@ -10,12 +12,16 @@
 pip install -r requirements.txt
 ```
 
-### 2. 获取 QQ 邮箱授权码
+### 2. 获取邮箱授权码/应用密码
 
-1. 登录 [QQ 邮箱](https://mail.qq.com)
-2. 设置 → 账户 → POP3/IMAP/SMTP 服务
-3. 开启 **IMAP/SMTP 服务**
-4. 按照提示发送短信，获取 **16 位授权码**
+| 邮箱 | 授权方式 | 获取路径 |
+|------|---------|---------|
+| **QQ 邮箱** | 授权码 | 设置 → 账户 → POP3/IMAP/SMTP 服务 → 生成授权码 |
+| **163/126** | 授权码 | 设置 → POP3/SMTP/IMAP → 开启 IMAP → 新增授权码 |
+| **Gmail** | 应用专用密码 | Google 账号 → 安全性 → 两步验证 → 应用专用密码 |
+| **Outlook** | 应用密码 | Microsoft 账号 → 安全性 → 应用密码 |
+| **阿里云** | 邮箱密码 | 使用邮箱密码（非阿里云账号密码） |
+| **新浪** | 授权码 | 设置 → 客户端 pop/imap/smtp → 开启并获取 |
 
 ### 3. 启动
 
@@ -56,7 +62,7 @@ python -m email_manager --help
 python -m email_manager config
 ```
 
-按提示输入 QQ 邮箱地址和授权码，保存到 `~/.qqmail/config.yaml`。
+按提示选择邮箱提供商并输入地址和授权码，保存到 `~/.email-manager/config.yaml`。
 
 授权码也支持通过环境变量设置：
 
@@ -182,14 +188,16 @@ rules:
 
 ## 配置文件
 
-默认配置路径: `~/.qqmail/config.yaml`
+默认配置路径: `~/.email-manager/config.yaml`
 
 ```yaml
+provider: qq                       # qq/163/126/gmail/outlook/aliyun/sina/sohu/other
+
 imap:
-  server: imap.qq.com
+  server: imap.qq.com              # 根据 provider 自动设置
   port: 993
-  username: "123456789@qq.com"
-  authorization_code: ${QQ_MAIL_AUTH_CODE}   # 支持环境变量
+  username: "your@example.com"
+  authorization_code: ${MAIL_AUTH_CODE}   # 支持环境变量
 
 attachments:
   output_dir: ./downloads

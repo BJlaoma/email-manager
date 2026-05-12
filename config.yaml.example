@@ -1,11 +1,17 @@
-# QQ Mail Manager Configuration Example
-# Copy to ~/.qqmail/config.yaml or ./config.yaml
+# Email Manager Configuration Example
+# Copy to ~/.email-manager/config.yaml or ./config.yaml
+#
+# Supported providers:
+#   qq, 163, 126, gmail, outlook, aliyun, sina, sohu, other
+# Select via: python -m email_manager config
+
+provider: qq
 
 imap:
-  server: imap.qq.com
+  server: imap.qq.com          # Modify per provider
   port: 993
-  username: "your_qq@qq.com"
-  authorization_code: ${QQ_MAIL_AUTH_CODE}   # or plain text (less secure)
+  username: "your_email@example.com"
+  authorization_code: ${MAIL_AUTH_CODE}   # or plain text (less secure)
   ssl: true
   timeout_seconds: 30
   max_retries: 3
@@ -20,7 +26,7 @@ attachments:
   dedup_by_hash: true
   hash_algorithm: sha256
   allowed_extensions: []
-  max_size_mb: 50
+  max_size_mb: 500
   subdir_by_date: true
 
 scoring:
